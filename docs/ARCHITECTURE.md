@@ -62,7 +62,8 @@ Bibliography Hallucinations Checker/
 │   │       ├── arxiv.py     # arXiv backend
 │   │       ├── url_checker.py # URL verification backend
 │   │       ├── web_fallback.py # DuckDuckGo fallback
-│   │       └── dblp.py      # DBLP CS fallback
+│   │       ├── dblp.py    # DBLP CS fallback
+│   │       └── security.py # SSRF guard (validate_url_for_fetch)
 │   └── templates/
 │       ├── base.html        # Bootstrap 5 base
 │       ├── index.html       # Upload form + AJAX polling
@@ -384,12 +385,17 @@ All thresholds and parameters are in `app/checkers/config.py`:
 | `DBLP_MAX_PAGES` | 2 | Max pages to paginate in DBLP search |
 | `DBLP_MIN_DELAY` | 1.0 | Min delay between DBLP requests (seconds) |
 
-### Retry Configuration
+### Web Fallback Ranking Boosts
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `MAX_RETRIES` | 3 | Max retry attempts for API calls |
-| `RETRY_BASE_DELAY` | 1.0 | Base delay for exponential backoff (seconds) |
+| `WEB_BOOST_SNIPPET_CONTAINS` | 0.80 | Boost when the target title appears inside a result snippet |
+| `WEB_BOOST_TITLE_OVERLAP` | 0.85 | Boost when a result title overlaps the target title |
+| `WEB_BOOST_LENGTH_MATCH` | 0.90 | Boost for near-identical title lengths |
+
+### Retry Configuration
+
+Retry behaviour is not a module constant: `config.py::execute_with_retry(func, max_retries=3, ...)` takes the attempt count as a parameter (callers may override it), and the backoff wait is `(2 ** attempt) + 1` seconds — 1s, then 3s, then 5s. A retry fires only when the exception text contains `429` or `too many requests`; any other error re-raises immediately, and one final unguarded attempt runs after the retries are exhausted.
 
 ### Timeout Configuration
 
@@ -661,9 +667,10 @@ app.run(debug=True)
 
 Installed via `pyproject.toml` (Hatch build) or `requirements.txt`:
 
-- **Core**: Flask, Flask-WTF, PyMuPDF, requests
-- **Backends**: pyalex (OpenAlex), habanero (Crossref), duckduckgo-search
-- **Processing**: python-Levenshtein (optional fast similarity)
+- **Core**: Flask, Flask-WTF, Werkzeug, PyMuPDF 2.0, requests, python-dotenv
+- **Backends**: pyalex (OpenAlex), habanero (Crossref), ddgs (DuckDuckGo web search)
+- **HTML parsing**: beautifulsoup4 (web fallback page scraping)
+- **Similarity**: stdlib `difflib.SequenceMatcher` — no third-party Levenshtein dependency
 
 ---
 
@@ -737,6 +744,9 @@ Log levels are configurable via `LOG_LEVEL` environment variable. Key log points
 
 ## Version History
 
+- **v1.14.0** — PyMuPDF 2.0 major-version bump and CPython 3.15 support: pinned `pymupdf==2.0` (installed with `--no-deps`; its OCR extras have no cp315 wheels), canonical `import pymupdf as fitz` namespace, `requires-python = ">=3.11"`, Docker base image `python:3.15-slim`, and documentation refreshed against the code — retry/backoff behaviour corrected to match `execute_with_retry()`, `WEB_BOOST_*` constants documented, `security.py` SSRF guard and DBLP backend added to the structure listings
+- **v1.13.0** — Strategy E Unicode author detection fix: changed regex patterns from `[a-z]` to `[\w]+` in author boundary detection so ligatures (ﬁ, ﬂ) and diacritics no longer break author/name boundaries, preventing consecutive non-ASCII references from incorrectly merging
+- **v1.12.0** — Configuration centralization and orchestrator refactoring: all config constants (timeouts, thresholds, limits) moved to `app/checkers/config.py`, magic timeout literals replaced by `REQUEST_TIMEOUT`, `check_reference()` split into focused helper functions (~75 lines from ~200), comprehensive type hints added across routes.py, pdf_processor.py and extraction.py
 - **v1.11.0**: pymupdf 1.28 compatibility (_looks_like_reference_ signal threshold 2→1 for narrower blocks), habanero 2.9.2 (automatic 429 retry, connection pooling), dependency updates across werkzeug, python-dotenv, ddgs, flask-wtf, pyalex; cleaned up stale test files
 - **v1.9.1**: Fixed title extraction for single-line PDF references: smart period-split avoids false boundaries at author→title and venue bleed points, expanded `COMMON_TITLE_WORDS` with domain-specific terms, tightened venue detection to only flag parts that *start with* "In [Venue]" or known publisher names, added `strip_venue_suffix` support for "In Proceedings" without colon, added standalone first-word surname stripping in `strip_author_header`.
 - **v1.9.0**: International character preservation (replaces NFKD with ligature-only map), length-aware similarity scoring (penalizes substring matches to prevent false positives), raises RELEVANCE_THRESHOLD from 0.35 to 0.50.

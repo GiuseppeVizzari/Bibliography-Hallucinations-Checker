@@ -9,7 +9,7 @@ import html
 import logging
 import re
 import requests
-import fitz  # PyMuPDF
+import pymupdf as fitz  # PyMuPDF (canonical namespace: legacy `fitz` alias warns since 2.0)
 from typing import Optional, List
 from ..extraction import extract_urls_from_reference
 from ..normalizer import calculate_similarity

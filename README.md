@@ -27,6 +27,13 @@ pip install .
 
 This installs the `bibcheck` package and all its dependencies. The virtual environment approach is recommended because it isolates dependencies from your system Python installation and prevents conflicts with other Python projects.
 
+> **Interpreter requirement:** this project needs **Python ≥ 3.11** (3.15 recommended). Bare `python`/`python3` may resolve to an older interpreter on PATH — for example the macOS/Xcode `python3` (3.9) cannot install several pinned dependencies at all, and package managers such as Homebrew or conda may shadow each other. Create the environment from an explicit interpreter path when in doubt:
+>
+> ```bash
+> /opt/homebrew/opt/python@3.15/bin/python3.15 -m venv .venv   # example: Homebrew CPython 3.15
+> .venv/bin/python --version                                   # confirm the env's interpreter before installing
+> ```
+
 #### Option B — Install via requirements.txt
 
 ```bash
@@ -103,7 +110,7 @@ gunicorn --workers 4 --bind 127.0.0.1:8000 wsgi:app
 **Docker example:**
 
 ```dockerfile
-FROM python:3.11-slim
+FROM python:3.15-slim
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
@@ -189,9 +196,9 @@ app/
 │
 ├── templates/
 │   ├── base.html                 # Base template
-│   ├── index.html                # Upload page (with CSRF token)
-│   ├── processing.html           # Progress indicator during verification
-│   └── results.html              # Results table
+│   ├── index.html                # Upload page (with CSRF token + AJAX progress card)
+│   ├── results.html              # Results table
+│   └── error_413.html            # File-too-large error page
 │
 └── checkers/
     ├── __init__.py               # Exports check_reference
@@ -208,7 +215,9 @@ app/
         ├── datacite.py           # DataCite REST API
         ├── arxiv.py              # arXiv Atom feed API (HTTPS, rate-limited)
         ├── url_checker.py        # Direct URL fetcher (HTML/PDF)
-        └── web_fallback.py       # General web search and scraping fallback
+        ├── web_fallback.py       # General web search and scraping fallback
+        ├── dblp.py               # DBLP backend (CS conference/journal proceedings)
+        └── security.py           # SSRF guard: validate_url_for_fetch()
 ```
 
 ## Features
@@ -286,6 +295,7 @@ pip install .
 
 ## Version History
 
+- **v1.14.0** — PyMuPDF 2.0 major-version bump and CPython 3.15 support: pinned `pymupdf==2.0` (installed with `--no-deps`, its OCR extras have no cp315 wheels), switched to the canonical `import pymupdf as fitz` namespace to silence the legacy-`fitz` FutureWarning, raised `requires-python` to `>=3.11`, documented the interpreter/venv requirements (Docker base image now `python:3.15-slim`), and refreshed README + ARCHITECTURE against the code (retry/backoff behaviour, `WEB_BOOST_*` constants, DBLP and SSRF-guard backends, real template list)
 - **v1.13.0** — Strategy E Unicode author detection fix: Changed regex patterns from `[a-z]` to `[\w]+` in author boundary detection to handle Unicode characters like ligatures (ﬁ, ﬂ) and diacritics; this prevents consecutive references with non-ASCII names from incorrectly merging
 - **v1.12.0** — Configuration centralization and orchestrator refactoring: centralized all config constants (timeouts, thresholds, limits) in `config.py`, replaced magic timeout numbers with `REQUEST_TIMEOUT` constant, refactored `check_reference()` into focused helper functions (~75 lines from ~200), added comprehensive type hints across routes.py, pdf_processor.py, extraction.py
 - **v1.11.0**: pymupdf 1.28 compatibility (lowered _looks_like_reference_ signal threshold 2→1 for narrower text blocks), habanero 2.9.2 (automatic 429 retry, connection pooling), dependency updates across werkzeug, python-dotenv, ddgs, flask-wtf, pyalex; cleaned up stale test files
