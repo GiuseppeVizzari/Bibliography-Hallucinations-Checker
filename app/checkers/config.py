@@ -42,16 +42,24 @@ ARXIV_MIN_DELAY = 3.0         # Minimum seconds between arXiv API requests (thei
 
 
 def execute_with_retry(func, max_retries=3, *args, **kwargs):
-    """Execute *func* with exponential backoff on 429 / rate-limit errors.
+    """Execute *func* with exponential backoff on 429 / rate-limit / 5xx errors.
 
-    Works with any callable that may raise an exception whose string
-    representation contains ``429`` or ``too many requests``.
+    Two retry triggers:
+
+    * An exception whose string representation contains ``429`` or
+      ``too many requests`` (raises from HTTP clients).
+    * A return value exposing a ``status_code`` attribute equal to ``429``
+      or in the ``5xx`` range (libraries such as ``habanero`` surface
+      server errors as returned objects rather than raised exceptions).
+
+    Non-retryable exceptions are re-raised on the first attempt. After the
+    retry budget is exhausted the final call's result is returned as-is.
     """
     import logging
     logger = logging.getLogger(__name__)
     for attempt in range(max_retries):
         try:
-            return func(*args, **kwargs)
+            result = func(*args, **kwargs)
         except Exception as e:
             err_msg = str(e).lower()
             if "429" in err_msg or "too many requests" in err_msg:
@@ -60,7 +68,18 @@ def execute_with_retry(func, max_retries=3, *args, **kwargs):
                     f"  Rate-limited. Retrying in {wait}s... (attempt {attempt + 1}/{max_retries})"
                 )
                 time.sleep(wait)
-            else:
-                raise
+                continue
+            raise
+
+        status_code = getattr(result, "status_code", None)
+        if isinstance(status_code, int) and (status_code == 429 or status_code >= 500):
+            wait = (2 ** attempt) + 1
+            logger.debug(
+                f"  Server error {status_code}. Retrying in {wait}s... (attempt {attempt + 1}/{max_retries})"
+            )
+            time.sleep(wait)
+            continue
+
+        return result
     # Final attempt after retries exhausted
     return func(*args, **kwargs)

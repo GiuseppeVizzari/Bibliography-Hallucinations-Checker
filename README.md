@@ -69,10 +69,12 @@ cp .env.example .env
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `SECRET_KEY` | **Yes** | Flask secret key for session cookies & CSRF protection. Generate with: `python -c "import secrets; print(secrets.token_hex(16))"` |
+| `SECRET_KEY` | **Yes\*** | Flask secret key for session cookies & CSRF protection. **Must be stable and shared** across all worker processes and restarts — tokens signed by one process are rejected by another. If unset, the app logs a warning and falls back to a random per-process key. Generate with: `python -c "import secrets; print(secrets.token_hex(16))"` |
 | `OPENALEX_EMAIL` | No | Email for OpenAlex "polite pool" access (faster responses) |
 | `OPENALEX_API_KEY` | No | API key for higher OpenAlex rate limits |
 | `FLASK_DEBUG` | No | Set to `1` to enable Flask debug mode (not recommended for production) |
+
+\* The app still starts without `SECRET_KEY` (it logs a warning and uses an ephemeral per-process key), but a stable, shared value is required for correct session/CSRF behaviour once you run multiple workers or restart in production.
 
 ### 3. Run the Application
 
@@ -96,16 +98,25 @@ The app includes a WSGI entry point (`wsgi.py`) for deployment with a production
 # Install gunicorn
 pip install gunicorn
 
-# Run with gunicorn (4 workers, bound to localhost)
-gunicorn --workers 4 --bind 127.0.0.1:8000 wsgi:app
+# Run with gunicorn (bound to localhost)
+#
+# The live progress bar keeps jobs in in-process memory (see "Before deploying"
+# below), so run a single worker with threads to keep the real-time experience
+# consistent:
+gunicorn --workers 1 --threads 4 --bind 127.0.0.1:8000 wsgi:app
+
+# For higher throughput you can use multiple workers, but pair them with sticky
+# sessions so each client's polling hits the worker that owns its job:
+# gunicorn --workers 4 --bind 127.0.0.1:8000 wsgi:app
 ```
 
 **Before deploying:**
 
-1. Set `SECRET_KEY` to a strong, randomly generated value in your `.env` file.
-2. Ensure `FLASK_DEBUG` is **not** set (or set to `0`) — debug mode must be disabled in production.
-3. Place `.env` on the server with restrictive permissions (`chmod 600 .env`).
-4. Put gunicorn behind a reverse proxy (nginx, Caddy) for TLS termination and static file handling.
+1. Set `SECRET_KEY` to a strong, randomly generated value in your `.env` file, and ensure **every** worker process reads the *same* value (it signs session cookies and CSRF tokens).
+2. **Scaling & state:** the live progress feature keeps jobs in in-process memory (`app/routes.py`). With multiple workers, a `/status/<job_id>` poll that lands on a *different* worker returns 404. To keep the real-time progress bar working, run `--workers 1 --threads N`, or put **sticky sessions** in front of multiple workers. (One-shot processing is unaffected by this.)
+3. Ensure `FLASK_DEBUG` is **not** set (or set to `0`) — debug mode must be disabled in production.
+4. Place `.env` on the server with restrictive permissions (`chmod 600 .env`).
+5. Put gunicorn behind a reverse proxy (nginx, Caddy) for TLS termination and static file handling.
 
 **Docker example:**
 
@@ -116,7 +127,9 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 ENV FLASK_DEBUG=0
-CMD ["gunicorn", "--workers", "4", "--bind", "0.0.0.0:8000", "wsgi:app"]
+# Single worker + threads keeps the in-memory live-progress feature consistent.
+# Use more workers only if you add sticky sessions in front.
+CMD ["gunicorn", "--workers", "1", "--threads", "4", "--bind", "0.0.0.0:8000", "wsgi:app"]
 ```
 
 ```bash
@@ -237,14 +250,14 @@ app/
 - ✅ **Page Number Artifact Filtering**: Standalone page numbers in PDF margins no longer trigger premature bibliography termination.
 - ✅ **Seven-Engine Search**: OpenAlex, Crossref, DataCite, arXiv, DBLP (CS conference/journal proceedings), web search fallback, and direct URL resource fetching.
 - ✅ **Partial arXiv Identifiers**: Enhanced support for extracting arXiv IDs from partial identifiers in reference text (e.g., "arXiv:2403.02221" or "CoRR, abs/1810.04805").
-- ✅ **Rate Limiting & Retry**: Automatic exponential backoff for rate-limited APIs (arXiv, DataCite, OpenAlex).
+- ✅ **Rate Limiting & Retry**: Exponential backoff on 429 / 5xx responses for every API call (OpenAlex, Crossref, DataCite, arXiv, DBLP), plus per-API polite delays (arXiv 3s, DBLP 1s).
 - ✅ **Relevance Gate**: Title search results with similarity < 0.50 are automatically discarded to avoid false matches.
 - ✅ **Clickable Links in Results**: Both the original reference column (DOI / arXiv / URL) and the found paper column (title link + source link) provide direct hyperlinks.
 - ✅ **Back-to-Top Button**: A floating button appears while scrolling the results page for quick navigation.
 - ✅ **Improved Visibility**: Updated UI colors (orange vs white) for better legibility of similarity scores and status badges.
 - ✅ **CSRF Protection**: Form submissions are protected against cross-site request forgery attacks.
 - ✅ **Secure by Default**: SECRET_KEY sourced from environment variables, debug mode disabled by default.
-- ✅ **SSRF Protection**: All server-side URL fetching validates the target hostname against blocked IP ranges (private, loopback, link-local, cloud metadata) and restricts schemes to `http`/`https`. Meta-refresh redirects are validated before following.
+- ✅ **SSRF Protection**: All server-side URL fetching (URL resource checks, web fallback) goes through a shared `safe_get` that validates the origin URL and every redirect hop — schemes restricted to `http`/`https`, bare IP hosts blocked outright, DNS-resolved addresses checked against blocked ranges (private, loopback, link-local, cloud metadata, test nets, multicast) — and follows redirects manually (max 2 hops) with `allow_redirects` disabled so a malicious redirect cannot bypass the checks. Meta-refresh redirects inside fetched pages are validated the same way before following.
 - ✅ **TTL Job Cleanup**: A background thread automatically removes completed or errored jobs from memory 5 minutes after completion, preventing unbounded memory growth in long-running deployments.
 - ✅ **Underscore URL Healing**: When a DOI URL contains spaces in the repository or file path (e.g. `geometries cat bcn 2024`), the app now replaces filtered stop-words with underscores to reconstruct the original URL (e.g. `geometries_cat_bcn_2024`).
 - ✅ **Unicode Author Detection**: Author-list detection now uses Unicode-aware regex (`[^\W\d_]`) to correctly identify names with diacritics (e.g., "García", "Müller", "Björk") instead of ASCII-only matching.
@@ -295,6 +308,7 @@ pip install .
 
 ## Version History
 
+- **v1.15.0** — Security & robustness hardening: `safe_get` now follows redirects manually (max 2 hops, `allow_redirects` disabled), re-validating every hop so redirect chains cannot bypass the SSRF checks; bare IP hostnames are blocked outright; dead `_follow_redirect_safe` removed; `execute_with_retry` also retries on *returned* 429/5xx status codes (not just raised exceptions) and is now applied to Crossref and DBLP calls; web-fallback "found" results report the actually-verified page text, so similarity scores reflect real page content instead of search-engine titles; `SECRET_KEY` unset now falls back to a per-process random key with a loud startup warning; single-worker threaded deployment documented (the in-memory job store is per-process); new unit tests for the SSRF guard, retry helper, and web-fallback verification
 - **v1.14.0** — PyMuPDF 2.0 major-version bump and CPython 3.15 support: pinned `pymupdf==2.0` (installed with `--no-deps`, its OCR extras have no cp315 wheels), switched to the canonical `import pymupdf as fitz` namespace to silence the legacy-`fitz` FutureWarning, raised `requires-python` to `>=3.11`, documented the interpreter/venv requirements (Docker base image now `python:3.15-slim`), and refreshed README + ARCHITECTURE against the code (retry/backoff behaviour, `WEB_BOOST_*` constants, DBLP and SSRF-guard backends, real template list)
 - **v1.13.0** — Strategy E Unicode author detection fix: Changed regex patterns from `[a-z]` to `[\w]+` in author boundary detection to handle Unicode characters like ligatures (ﬁ, ﬂ) and diacritics; this prevents consecutive references with non-ASCII names from incorrectly merging
 - **v1.12.0** — Configuration centralization and orchestrator refactoring: centralized all config constants (timeouts, thresholds, limits) in `config.py`, replaced magic timeout numbers with `REQUEST_TIMEOUT` constant, refactored `check_reference()` into focused helper functions (~75 lines from ~200), added comprehensive type hints across routes.py, pdf_processor.py, extraction.py

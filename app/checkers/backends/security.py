@@ -9,7 +9,9 @@ import logging
 import socket
 from functools import lru_cache
 from typing import List
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
+
+import requests
 
 from ..config import REQUEST_TIMEOUT
 
@@ -21,7 +23,6 @@ _BLOCKED_RANGES: List[ipaddress.IPv4Network] = [
     ipaddress.IPv4Network("10.0.0.0/8"),      # private (RFC 1918)
     ipaddress.IPv4Network("100.64.0.0/10"),   # shared address space (RFC 6598)
     ipaddress.IPv4Network("127.0.0.0/8"),     # loopback (RFC 1122)
-    ipaddress.IPv4Network("168.254.0.0/16"),  # link-local (RFC 3927)
     ipaddress.IPv4Network("169.254.0.0/16"),  # link-local (RFC 3927)
     ipaddress.IPv4Network("172.16.0.0/12"),   # private (RFC 1918)
     ipaddress.IPv4Network("192.0.0.0/24"),    # IETF protocol registry (RFC 5736)
@@ -119,51 +120,49 @@ def validate_url_for_fetch(url: str) -> None:
     # numeric addresses that bypass DNS-based checks.
     try:
         ipaddress.ip_address(hostname)
-        # If we get here, it IS a valid IP — block it entirely.
+    except ValueError:
+        pass  # Not an IP literal — good, it's a hostname
+    else:
+        # It IS a valid IP literal — block it entirely.
         # We only want to allow hostnames that resolve via DNS.
         raise ValueError(
             f"SSRF protection: bare IP addresses are not allowed ({hostname})"
         )
-    except ValueError:
-        pass  # Not an IP literal — good, it's a hostname
 
     # DNS resolution check (cached)
     _resolve_and_check(hostname)
 
 
-def _follow_redirect_safe(url: str) -> str:
+def safe_get(url: str, headers: dict = None, timeout: int = REQUEST_TIMEOUT) -> requests.Response:
     """
-    Follow at most one meta-refresh redirect in *url*, returning the final URL.
+    Perform an HTTP GET that validates the origin URL and every redirect hop.
 
-    Returns the original *url* if no redirect is found or if the redirect
-    target fails validation.
+    ``requests`` follows HTTP redirects automatically, which would let a
+    malicious page 302/301-redirect to an internal address and bypass the SSRF
+    checks. Instead, automatic redirects are disabled and up to
+    ``_MAX_REDIRECTS`` hops are followed manually, re-validating each hop with
+    :func:`validate_url_for_fetch` before it is fetched.
+
+    Returns the final ``requests.Response`` without calling
+    ``raise_for_status()``; callers inspect the status themselves. Raises
+    ``ValueError`` if the origin or any redirect hop violates the SSRF rules.
+    Raises ``requests.RequestException`` on transport/network errors.
+
+    Note: this validates the hostname on each hop but relies on ``requests``
+    to perform the final DNS lookup, so a DNS-rebinding race is not fully
+    closed (the resolver is not pinned to the validated IPs).
     """
-    try:
-        from urllib.parse import urljoin
-
-        import requests
-
-        validate_url_for_fetch(url)
-
-        resp = requests.get(url, allow_redirects=False, timeout=REQUEST_TIMEOUT)
-        if resp.status_code not in (301, 302, 303, 307, 308):
-            return url
-
-        # Check redirect count via headers
-        redirect_count = int(resp.headers.get("X-Redirect-Count", "0"))
-        if redirect_count >= _MAX_REDIRECTS:
-            return url
-
-        location = resp.headers.get("Location")
+    current_url = url
+    response = None
+    for _ in range(_MAX_REDIRECTS + 1):
+        validate_url_for_fetch(current_url)
+        response = requests.get(
+            current_url, headers=headers, allow_redirects=False, timeout=timeout
+        )
+        if response.status_code not in (301, 302, 303, 307, 308):
+            return response
+        location = response.headers.get("Location")
         if not location:
-            return url
-
-        final_url = urljoin(url, location)
-
-        # Validate the redirect target
-        validate_url_for_fetch(final_url)
-
-        return final_url
-
-    except (ValueError, requests.RequestException):
-        return url
+            return response
+        current_url = urljoin(current_url, location)
+    return response

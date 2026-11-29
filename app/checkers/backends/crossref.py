@@ -6,6 +6,7 @@ Crossref API backend — DOI lookup via habanero.
 
 import logging
 from habanero import Crossref
+from ..config import execute_with_retry
 from ..normalizer import strip_doi_punctuation
 from .base import BackendService
 
@@ -28,7 +29,7 @@ class CrossrefBackend(BackendService):
         try:
             doi_query = strip_doi_punctuation(doi)
             logger.debug(f"  Crossref DOI lookup: {doi_query}...")
-            res = self._get_client().works(ids=doi_query)
+            res = execute_with_retry(self._get_client().works, ids=doi_query)
 
             if not (res and 'message' in res):
                 return {"status": "not_found"}

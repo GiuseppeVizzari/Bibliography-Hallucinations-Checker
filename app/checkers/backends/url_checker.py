@@ -15,7 +15,7 @@ from ..extraction import extract_urls_from_reference
 from ..normalizer import calculate_similarity
 from ..config import RELEVANCE_THRESHOLD, URL_REJECT_FLOOR, URL_KEYWORD_OVERLAP_MIN, REQUEST_TIMEOUT
 from .base import BackendService
-from .security import validate_url_for_fetch
+from .security import safe_get
 
 logger = logging.getLogger(__name__)
 
@@ -60,9 +60,12 @@ class URLCheckerBackend(BackendService):
         return result
 
     def _fetch_page(self, url: str, headers: dict) -> requests.Response:
-        """Fetch a URL, following at most one HTML meta-refresh redirect."""
-        validate_url_for_fetch(url)
-        response = requests.get(url, headers=headers, timeout=REQUEST_TIMEOUT)
+        """Fetch a URL, following HTTP redirects and at most one HTML meta-refresh redirect.
+
+        All fetches (origin and redirect targets) go through ``safe_get``, which
+        validates every hop against the SSRF rules.
+        """
+        response = safe_get(url, headers=headers)
         response.raise_for_status()
 
         # Follow HTML meta-refresh redirects (e.g. <meta http-equiv="refresh" ...>)
@@ -85,14 +88,17 @@ class URLCheckerBackend(BackendService):
                 redirect_url = refresh_match.group(1)
                 if not redirect_url.startswith("http"):
                     redirect_url = url.rstrip("/") + "/" + redirect_url.lstrip("./")
+                logger.debug(f"  → Following meta-refresh to: {redirect_url}")
                 try:
-                    validate_url_for_fetch(redirect_url)
+                    new_response = safe_get(redirect_url, headers=headers)
+                    new_response.raise_for_status()
+                    response = new_response
                 except ValueError:
                     logger.debug(f"  → Meta-refresh target blocked by SSRF guard: {redirect_url}")
-                    return response  # return original response
-                logger.debug(f"  → Following meta-refresh to: {redirect_url}")
-                response = requests.get(redirect_url, headers=headers, timeout=REQUEST_TIMEOUT)
-                response.raise_for_status()
+                    return response  # keep original (validated) response
+                except requests.RequestException:
+                    logger.debug(f"  → Meta-refresh target failed to fetch; keeping original")
+                    return response  # keep original (validated) response
 
         return response
 

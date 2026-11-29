@@ -21,6 +21,7 @@ from ..config import (
     DBLP_MAX_PAGES,
     DBLP_MIN_DELAY,
     REQUEST_TIMEOUT,
+    execute_with_retry,
 )
 from .base import BackendService
 
@@ -130,7 +131,9 @@ class DBLPBackend(BackendService):
             }
 
             try:
-                response = requests.get(DBLP_API, params=params, timeout=REQUEST_TIMEOUT)
+                response = execute_with_retry(
+                    requests.get, url=DBLP_API, params=params, timeout=REQUEST_TIMEOUT
+                )
                 response.raise_for_status()
                 data = response.json()
             except requests.RequestException as e:

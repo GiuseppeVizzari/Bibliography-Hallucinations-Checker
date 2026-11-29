@@ -8,7 +8,6 @@ csrf = CSRFProtect()
 
 def create_app():
     app = Flask(__name__)
-    app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', secrets.token_hex(16))
     app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16MB max upload
     app.config['WTF_CSRF_ENABLED'] = True
 
@@ -19,6 +18,19 @@ def create_app():
         format='%(asctime)s [%(levelname)s] %(name)s: %(message)s',
         stream=None,  # defaults to stderr
     )
+
+    # An unset SECRET_KEY falls back to a random per-process key. That keeps a
+    # single-worker dev server working, but signed cookies/sessions won't
+    # survive restarts or be shared across workers — set a stable value in prod.
+    secret_key = os.environ.get('SECRET_KEY')
+    if secret_key is None:
+        secret_key = secrets.token_hex(16)
+        logging.getLogger(__name__).warning(
+            "SECRET_KEY not set — using an ephemeral per-process key. "
+            "Set a stable SECRET_KEY env var for production or multi-worker "
+            "deployments so signed cookies and sessions persist."
+        )
+    app.config['SECRET_KEY'] = secret_key
 
     from .routes import bp as main_bp
     app.register_blueprint(main_bp)

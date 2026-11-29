@@ -6,7 +6,7 @@ that are not indexed in academic databases (e.g. datasets, reports, news).
 """
 
 import logging
-import requests
+from typing import Optional
 from bs4 import BeautifulSoup
 from ddgs import DDGS
 
@@ -20,26 +20,25 @@ from ..config import (
     WEB_BOOST_LENGTH_MATCH,
 )
 from .base import BackendService
-from .security import validate_url_for_fetch
+from .security import safe_get
 
 logger = logging.getLogger(__name__)
 
 
-def _verify_page(url: str, target_title: str) -> bool:
+def _verify_page(url: str, target_title: str) -> Optional[str]:
     """
-    Fetches the page and checks if the title is present in the <h1> or <title> tags.
-    Uses retry logic for rate-limited requests.
+    Fetches the page and checks whether the target title appears in the <h1> or
+    <title> tags. Returns the matching page text on a strong match, else None.
+    Every fetch goes through ``safe_get`` (SSRF-validated redirects) with retry.
     """
     try:
-        validate_url_for_fetch(url)
-        
         def fetch_page():
-            return requests.get(url, timeout=REQUEST_TIMEOUT)
-        
+            return safe_get(url)
+
         response = execute_with_retry(fetch_page)
-        
+
         if response.status_code != 200:
-            return False
+            return None
 
         soup = BeautifulSoup(response.text, "html.parser")
 
@@ -50,7 +49,7 @@ def _verify_page(url: str, target_title: str) -> bool:
             and calculate_similarity(target_title, page_title)
             > TITLE_SIMILARITY_THRESHOLD
         ):
-            return True
+            return page_title
 
         # 2. Check <h1> tags
         for h1 in soup.find_all("h1"):
@@ -60,11 +59,11 @@ def _verify_page(url: str, target_title: str) -> bool:
                 and calculate_similarity(target_title, h1_text)
                 > TITLE_SIMILARITY_THRESHOLD
             ):
-                return True
+                return h1_text
 
-        return False
+        return None
     except Exception:
-        return False
+        return None
 
 
 def _try_direct_url_verification(url: str, target_title: str) -> dict:
@@ -74,11 +73,9 @@ def _try_direct_url_verification(url: str, target_title: str) -> dict:
     Uses retry logic for rate-limited requests.
     """
     try:
-        validate_url_for_fetch(url)
-        
         def fetch_url():
-            return requests.get(url, timeout=REQUEST_TIMEOUT)
-        
+            return safe_get(url)
+
         response = execute_with_retry(fetch_url)
         if response.status_code == 200:
             # For arXiv, we might want to check the metadata from its API
@@ -219,16 +216,17 @@ class WebFallbackBackend(BackendService):
             if not url or not url.startswith(("http://", "https://")):
                 # If URL is invalid, try to find a better alternative or return not_found
                 return {"status": "not_found"}
-            if _verify_page(url, title):
+            verified_text = _verify_page(url, title)
+            if verified_text:
                 return {
                     "status": "found",
                     "source": "Web Search",
-                    "title": title,
+                    "title": verified_text,
                     "url": url,
                     "venue": "Web Page",
                     "author": "Unknown",
                     "pub_year": "Unknown",
-                    "similarity": best_score,
+                    "similarity": calculate_similarity(title, verified_text),
                 }
             else:
                 # Even if verification fails, if it's a good match, it's a candidate
