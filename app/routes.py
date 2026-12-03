@@ -18,6 +18,16 @@ bp = Blueprint('main', __name__)
 
 ALLOWED_EXTENSIONS = {'pdf'}
 
+_upload_folder_ready = None
+
+
+def _ensure_upload_folder(folder: str) -> None:
+    """Create the uploads folder once per process (cheap after first call)."""
+    global _upload_folder_ready
+    if _upload_folder_ready != folder:
+        os.makedirs(folder, exist_ok=True)
+        _upload_folder_ready = folder
+
 # In-memory job tracker for AJAX polling
 # job_id -> {status, total, checked, results, filepath, error, completed_at}
 _jobs = {}
@@ -83,6 +93,7 @@ def _process_job(job_id: str, filepath: str, refs: List[str]) -> None:
     """Background worker: process a bibliography job and update job state."""
     total = len(refs)
     results = [None] * total
+    checked = 0
 
     try:
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
@@ -105,9 +116,10 @@ def _process_job(job_id: str, filepath: str, refs: List[str]) -> None:
                     }
 
                 # Update progress after each completed reference
+                checked += 1
                 with _jobs_lock:
                     if job_id in _jobs:
-                        _jobs[job_id]["checked"] = sum(1 for r in results if r is not None)
+                        _jobs[job_id]["checked"] = checked
 
         with _jobs_lock:
             if job_id in _jobs:
@@ -160,7 +172,7 @@ def index():
             filename = secure_filename(file.filename)
             # Save temporarily
             upload_folder = os.path.join(current_app.root_path, 'uploads')
-            os.makedirs(upload_folder, exist_ok=True)
+            _ensure_upload_folder(upload_folder)
             filepath = os.path.join(upload_folder, filename)
             
             try:

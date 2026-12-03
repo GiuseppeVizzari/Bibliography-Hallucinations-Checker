@@ -259,13 +259,15 @@ def check_reference(ref_text: str) -> dict:
             "similarity": float,   # only when status == "found"
         }
     """
+    original_url = build_original_url(ref_text) if ref_text else None
+
     if not ref_text or len(ref_text) < 10:
         logger.info("  → Skipped: Too short")
         return {
             "status": "skipped",
             "message": "Too short",
             "similarity": 0.0,
-            "original_url": build_original_url(ref_text),
+            "original_url": original_url,
         }
 
     logger.info(f"  Checking reference: {ref_text[:80]}...")
@@ -301,12 +303,12 @@ def check_reference(ref_text: str) -> dict:
             "status": "error",
             "message": str(e),
             "similarity": 0.0,
-            "original_url": build_original_url(ref_text),
+            "original_url": original_url,
         }
 
     # Similarity scoring
     result = _apply_similarity_scoring(result, extracted_title)
 
-    result["original_url"] = build_original_url(ref_text)
+    result["original_url"] = original_url
 
     return result

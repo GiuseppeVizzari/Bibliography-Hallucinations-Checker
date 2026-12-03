@@ -5,6 +5,7 @@ Text normalization utilities shared across the checker pipeline.
 """
 import re
 from difflib import SequenceMatcher
+from functools import lru_cache
 
 # Re-export thresholds from config for backward compatibility
 from .config import (  # noqa: F401
@@ -14,6 +15,7 @@ from .config import (  # noqa: F401
 )
 
 
+@lru_cache(maxsize=512)
 def normalize_ligatures(text: str) -> str:
     """Decomposes Unicode ligatures (ﬁ, ﬂ, ﬁ, ﬃ, ﬄ, etc.) into their ASCII equivalents.
 
@@ -55,6 +57,7 @@ def normalize_quotes(text: str) -> str:
     )
 
 
+@lru_cache(maxsize=512)
 def normalize_text(text: str) -> str:
     """
     Strips punctuation (except hyphens) and converts to lowercase for fuzzy comparison.
@@ -65,6 +68,7 @@ def normalize_text(text: str) -> str:
     return clean.lower().strip()
 
 
+@lru_cache(maxsize=512)
 def heal_hyphens(text: str) -> str:
     """
     Joins words that were split across PDF lines with a hyphen.
@@ -209,6 +213,7 @@ def strip_doi_punctuation(doi: str) -> str:
     return cleaned
 
 
+@lru_cache(maxsize=512)
 def calculate_similarity(text1: str, text2: str) -> float:
     """
     Computes a [0, 1] similarity score between two strings using

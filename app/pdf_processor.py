@@ -125,8 +125,10 @@ def extract_bibliography(pdf_path: str) -> List[str]:
         all_blocks.extend(cleaned_blocks)
 
     # Sort all blocks by page index to preserve document order,
-    # then by horizontal/vertical position within each page
-    all_blocks.sort(key=lambda b: (b[7], 0 if b[0] < doc[b[7]].rect.width / 2 else 1, b[1]))
+    # then by horizontal/vertical position within each page.
+    # Precompute mid-x per page once (doc[b[7]] per block is O(n) page lookups).
+    mid_x_by_page = {i: doc[i].rect.width / 2 for i in range(len(doc))}
+    all_blocks.sort(key=lambda b: (b[7], 0 if b[0] < mid_x_by_page[b[7]] else 1, b[1]))
 
     total_pages = len(doc)
     doc.close()
