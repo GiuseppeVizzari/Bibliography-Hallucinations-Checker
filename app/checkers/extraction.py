@@ -5,7 +5,7 @@ Helpers to extract structured identifiers and titles from raw reference strings.
 """
 import logging
 import re
-from typing import List, Optional, Tuple
+from typing import Optional, Tuple
 
 from .normalizer import (
     normalize_ligatures,
@@ -269,9 +269,6 @@ def _extract_quoted_title(text: str) -> Optional[str]:
     """
     LC = '\u201c'  # left curly double quote "
     RC = '\u201d'  # right curly double quote "
-    SQ = '"'       # straight double quote
-    BT = '`'       # backtick
-    AP = "'"       # apostrophe
 
     # Find all quote positions with their types
     quotes = []
@@ -455,13 +452,6 @@ def extract_title_from_reference(ref_text: str) -> str:
                     return _clean_title(title_candidate.strip())
 
     # --- 6. Content Heuristic (First sentence that isn't just authors) ---
-    # Also skip segments that look like venue names (e.g. "Proceedings of the 2023...").
-    _VENUE_WORD_RE = re.compile(
-        r'\b(Proceedings|Lecture\s+Notes|Transactions|Symposium|Workshop|'
-        r'Journal)\b',
-        re.IGNORECASE
-    )
-    _SOFT_VENUE_RE = re.compile(r'\bConference\b', re.IGNORECASE)
     _YEAR_IN_SEGMENT_RE = re.compile(r'\b(?:19|20)\d{2}\b')
     # Smart period-split: two guards.
     # Guard A (author→title): avoid splitting on periods where the text

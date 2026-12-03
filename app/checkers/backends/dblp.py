@@ -9,7 +9,7 @@ matches, because DBLP covers CS conference proceedings that OpenAlex indexes poo
 
 import logging
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict
 
 import requests
 

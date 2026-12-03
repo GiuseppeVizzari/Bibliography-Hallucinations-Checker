@@ -121,7 +121,7 @@
                       {% elif item.check.status == 'error' %}
                          <span style="color: #fd7e14 !important;"><strong>Error occurred:</strong> {{ item.check.message }}</span>
                      {% elif item.check.status == 'skipped' %}
-                         <span class="text-muted">{{ item.check.reason }}</span>
+                         <span class="text-muted">{{ item.check.message }}</span>
                      {% else %}
                          <span class="text-muted">No match found across available verification sources.</span>
                      {% endif %}

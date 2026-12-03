@@ -16,6 +16,7 @@ Similarity scoring is applied to every result to help the UI flag
 likely hallucinations.
 """
 import logging
+import threading
 from .extraction import (
     extract_title_from_reference,
     extract_doi_info,
@@ -38,8 +39,9 @@ from .backends import (
     DBLPBackend,
 )
 
-# --- Cached backend singletons (thread-safe after lazy init) ---
+# --- Cached backend singletons (thread-safe lazy init) ---
 
+_singleton_lock = threading.Lock()
 _openalex = None
 _crossref = None
 _datacite = None
@@ -52,49 +54,63 @@ _dblp = None
 def _get_openalex():
     global _openalex
     if _openalex is None:
-        _openalex = OpenAlexBackend()
+        with _singleton_lock:
+            if _openalex is None:
+                _openalex = OpenAlexBackend()
     return _openalex
 
 
 def _get_crossref():
     global _crossref
     if _crossref is None:
-        _crossref = CrossrefBackend()
+        with _singleton_lock:
+            if _crossref is None:
+                _crossref = CrossrefBackend()
     return _crossref
 
 
 def _get_datacite():
     global _datacite
     if _datacite is None:
-        _datacite = DataCiteBackend()
+        with _singleton_lock:
+            if _datacite is None:
+                _datacite = DataCiteBackend()
     return _datacite
 
 
 def _get_arxiv():
     global _arxiv
     if _arxiv is None:
-        _arxiv = ArxivBackend()
+        with _singleton_lock:
+            if _arxiv is None:
+                _arxiv = ArxivBackend()
     return _arxiv
 
 
 def _get_url_checker():
     global _url_checker
     if _url_checker is None:
-        _url_checker = URLCheckerBackend()
+        with _singleton_lock:
+            if _url_checker is None:
+                _url_checker = URLCheckerBackend()
     return _url_checker
 
 
 def _get_web_fallback():
     global _web_fallback
     if _web_fallback is None:
-        _web_fallback = WebFallbackBackend()
+        with _singleton_lock:
+            if _web_fallback is None:
+                _web_fallback = WebFallbackBackend()
     return _web_fallback
 
 
 def _get_dblp():
     global _dblp
     if _dblp is None:
-        _dblp = DBLPBackend()
+        with _singleton_lock:
+            if _dblp is None:
+                _dblp = DBLPBackend()
     return _dblp
 
 
@@ -187,7 +203,7 @@ def _try_url_lookup(ref_text: str, title: str) -> dict:
     return {"status": "not_found"}
 
 
-def _try_title_lookup(title: str) -> dict:
+def _try_title_lookup(title: str, ref_text: str = "") -> dict:
     """Steps 5-6: Try OpenAlex title search with fallbacks."""
     logger.info(f"  → Step 5 Title: {title[:60]}...")
     result = _get_openalex().lookup_by_title(title)
@@ -206,7 +222,7 @@ def _try_title_lookup(title: str) -> dict:
     # Step 6: Web search fallback (last resort)
     if not result or result["status"] != "found":
         logger.info("  → Step 6 Web search")
-        result = _get_web_fallback().lookup_by_title(title, full_ref="")
+        result = _get_web_fallback().lookup_by_title(title, full_ref=ref_text)
 
     return result
 
@@ -224,7 +240,7 @@ def _apply_similarity_scoring(result: dict, extracted_title: str) -> dict:
         )
     else:
         result.setdefault("similarity", 0.0)
-        logger.info(f"  → Result: not_found")
+        logger.info("  → Result: not_found")
     return result
 
 
@@ -277,7 +293,7 @@ def check_reference(ref_text: str) -> dict:
 
         # --- Steps 5-6: Title search with fallbacks ---
         if not result or result.get("status") != "found":
-            result = _try_title_lookup(extracted_title)
+            result = _try_title_lookup(extracted_title, ref_text)
 
     except Exception as e:
         logger.error(f"  Pipeline error: {e}")

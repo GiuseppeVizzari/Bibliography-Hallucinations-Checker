@@ -33,5 +33,7 @@ debug.log
 opencode.json
 
 CLAUDE.md
+.qwen/settings.json
+output.txt
 
 PDF for test not staged/

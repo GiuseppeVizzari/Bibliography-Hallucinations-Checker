@@ -240,8 +240,8 @@
                     html += '<span class="badge bg-light text-dark border border-info small">Web Suggestion</span>';
                 }
                 let simClass = sim >= 80 ? 'text-success border-success' : (sim >= 60 ? 'bg-light text-dark border-warning' : 'text-danger border-danger');
-                if (sim >= 60 && sim < 80) simClass += '" style="color: #fd7e14 !important; border-color: #fd7e14 !important;';
-                html += '<span class="badge border ' + simClass + ' small">Similarity: ' + Math.round(sim) + '%</span>';
+                let simStyle = (sim >= 60 && sim < 80) ? ' style="color: #fd7e14 !important; border-color: #fd7e14 !important;"' : '';
+                html += '<span class="badge border ' + simClass + ' small"' + simStyle + '>Similarity: ' + Math.round(sim) + '%</span>';
                 html += '</div>';
 
                 if (item.check.status === 'candidate') {
@@ -253,7 +253,7 @@
             } else if (item.check.status === 'error') {
                 html += '<span style="color: #fd7e14 !important;"><strong>Error occurred:</strong> ' + escapeHtml(item.check.message) + '</span>';
             } else if (item.check.status === 'skipped') {
-                html += '<span class="text-muted">' + escapeHtml(item.check.reason) + '</span>';
+                html += '<span class="text-muted">' + escapeHtml(item.check.message) + '</span>';
             } else {
                 html += '<span class="text-muted">No match found across available verification sources.</span>';
             }

@@ -10,7 +10,7 @@ from typing import Optional
 from bs4 import BeautifulSoup
 from ddgs import DDGS
 
-from ..config import execute_with_retry, REQUEST_TIMEOUT
+from ..config import execute_with_retry
 from ..extraction import extract_urls_from_reference
 from ..normalizer import calculate_similarity
 from ..config import (

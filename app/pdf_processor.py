@@ -1,7 +1,7 @@
 import pymupdf as fitz
 import logging
 import re
-from typing import List, Optional, Tuple
+from typing import List
 
 from .checkers.normalizer import heal_hyphens
 
@@ -77,7 +77,6 @@ def extract_bibliography(pdf_path: str) -> List[str]:
         A list of reference strings extracted from the bibliography section.
     """
     doc = fitz.open(pdf_path)
-    full_text = ""
 
     # 1. Extract text with layout preservation (blocks)
     all_blocks = []

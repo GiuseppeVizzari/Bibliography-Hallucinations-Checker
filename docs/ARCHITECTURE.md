@@ -31,7 +31,7 @@ The application processes PDFs by extracting bibliography sections, splitting th
 - **Thread-safe singleton backends** to avoid redundant HTTP client initialization
 - **ThreadPoolExecutor** (4 workers) for parallel reference verification
 - **6-step verification pipeline** with fallback chain: DOI → DOI healing → arXiv → URL → title search → web search
-- **4-strategy reference splitting** to handle bracketed, numbered, author-year, and fallback formats
+- **5-strategy reference splitting** to handle bracketed, numbered, author-year, and fallback formats
 - **CSRF protection** via Flask-WTF
 - **Exponential backoff retry** for rate-limited API responses
 
@@ -156,12 +156,13 @@ Scans from the bibliography start to find where references end by detecting:
 
 ### Stage 4: Reference Splitting
 
-Splits the bibliography text into individual references using **four strategies** in order:
+Splits the bibliography text into individual references using **five strategies** in order:
 
 1. **Bracketed numbers**: `^\s*\[\d+\]` (e.g., `[1]`, `[42]`)
 2. **Numbered**: `^\s*\d+\.` (e.g., `1.`, `2.`)
 3. **Author-year**: Bracketed author-year patterns like `[Author, Year]` (e.g., `[Smith, 2020]`)
-4. **Fallback**: One block per reference (last resort)
+4. **Author-year comprehensive**: `Author(s). Year. Title. Venue.` format (Strategy E)
+5. **Fallback**: One block per reference (last resort)
 
 #### Strategy E: Author-Year Comprehensive Extraction
 
@@ -505,7 +506,7 @@ Display upload form (non-AJAX request).
    ├── Stage 1: PyMuPDF block extraction
    ├── Stage 2: Header detection ("References", etc.)
    ├── Stage 3: Termination scanning
-   ├── Stage 4: Reference splitting (4 strategies)
+   ├── Stage 4: Reference splitting (5 strategies)
    └── Returns: List[Reference]
    │
 4. routes.py: ThreadPoolExecutor.submit()

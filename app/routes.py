@@ -1,11 +1,10 @@
-import json
 import logging
 import os
 import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 from flask import Blueprint, render_template, request, current_app, jsonify
 from werkzeug.utils import secure_filename
 

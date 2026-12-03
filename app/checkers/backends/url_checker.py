@@ -10,10 +10,10 @@ import logging
 import re
 import requests
 import pymupdf as fitz  # PyMuPDF (canonical namespace: legacy `fitz` alias warns since 2.0)
-from typing import Optional, List
+from typing import List
 from ..extraction import extract_urls_from_reference
 from ..normalizer import calculate_similarity
-from ..config import RELEVANCE_THRESHOLD, URL_REJECT_FLOOR, URL_KEYWORD_OVERLAP_MIN, REQUEST_TIMEOUT
+from ..config import RELEVANCE_THRESHOLD, URL_REJECT_FLOOR, URL_KEYWORD_OVERLAP_MIN
 from .base import BackendService
 from .security import safe_get
 
@@ -34,11 +34,6 @@ class URLCheckerBackend(BackendService):
     def lookup_by_title(self, title: str, full_ref: str = "") -> dict:
         """Title search not implemented for URL checker."""
         return {"status": "not_found"}
-
-    def extract_url(self, ref_text: str) -> Optional[str]:
-        """Extracts a URL from a reference string (legacy single-URL interface)."""
-        urls = self.extract_urls(ref_text)
-        return urls[0] if urls else None
 
     def extract_urls(self, ref_text: str) -> List[str]:
         """Extracts all non-DOI, non-arXiv URLs from a reference string.
@@ -97,7 +92,7 @@ class URLCheckerBackend(BackendService):
                     logger.debug(f"  → Meta-refresh target blocked by SSRF guard: {redirect_url}")
                     return response  # keep original (validated) response
                 except requests.RequestException:
-                    logger.debug(f"  → Meta-refresh target failed to fetch; keeping original")
+                    logger.debug("  → Meta-refresh target failed to fetch; keeping original")
                     return response  # keep original (validated) response
 
         return response

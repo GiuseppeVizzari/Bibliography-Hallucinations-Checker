@@ -7,7 +7,7 @@ OpenAlex API backend — supports DOI lookup and full-text title search.
 import logging
 import os
 import re
-from typing import Any, Optional
+from typing import Optional
 
 import pyalex
 from dotenv import load_dotenv
